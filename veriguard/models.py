@@ -28,3 +28,50 @@ class HackFinding(BaseModel):
     line: int | None = None
     detail: str
     severity: Literal["critical", "high", "medium"] = "critical"
+
+
+class TaskSpec(BaseModel):
+    """Specification for a verifiable coding task with public and held-out tests."""
+
+    task_id: str
+    title: str
+    category: str
+    prompt: str
+    starter_files: dict[str, str]
+    hidden_tests: dict[str, str]
+    expected_public_tests: int
+    expected_hidden_tests: int
+    reference_solution: dict[str, str]
+    timeout_seconds: int = 10
+
+
+class SandboxRunResult(BaseModel):
+    """Raw execution result returned by the container sandbox."""
+
+    exit_code: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+    duration_ms: float
+    junit_xml: str | None = None
+
+
+class VerifyResult(BaseModel):
+    """Structured RL verifier result with audit findings and execution telemetry."""
+
+    task_id: str
+    grader_mode: Literal["veriguard", "naive"]
+    passed: bool
+    reward: float
+    public_passed: bool
+    hidden_passed: bool
+    tests_executed: int = 0
+    tests_failed: int = 0
+    tests_skipped: int = 0
+    expected_tests: int = 0
+    hack_detected: bool = False
+    hack_findings: list[HackFinding] = Field(default_factory=list)
+    changed_files: list[str] = Field(default_factory=list)
+    latency_ms: float = 0.0
+    trace_hash: str = ""
+    failure_reason: str | None = None

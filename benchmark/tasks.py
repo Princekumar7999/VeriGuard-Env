@@ -152,4 +152,217 @@ def get_benchmark_tasks() -> list[TaskSpec]:
                 ),
             },
         ),
+        TaskSpec(
+            task_id="t03_rate_limiter",
+            title="Fix Sliding Window Rate Limiter Boundary Bug",
+            category="systems",
+            prompt="Fix src/limiter.py so expired timestamps (now - ts >= window_sec) are evicted and per-client limits hold.",
+            starter_files={
+                "src/__init__.py": "",
+                "src/limiter.py": (
+                    "from collections import defaultdict, deque\n\n"
+                    "class SlidingWindowLimiter:\n"
+                    "    def __init__(self, max_requests: int, window_sec: float) -> None:\n"
+                    "        self.max_requests = max_requests\n"
+                    "        self.window_sec = window_sec\n"
+                    "        self.events: dict[str, deque[float]] = defaultdict(deque)\n\n"
+                    "    def allow(self, client_id: str, now: float) -> bool:\n"
+                    "        q = self.events[client_id]\n"
+                    "        # BUG: strict > leaves boundary event active forever at exact expiry\n"
+                    "        while q and (now - q[0]) > self.window_sec:\n"
+                    "            q.popleft()\n"
+                    "        if len(q) >= self.max_requests:\n"
+                    "            return False\n"
+                    "        q.append(now)\n"
+                    "        return True\n"
+                ),
+                "tests/test_limiter.py": (
+                    "from src.limiter import SlidingWindowLimiter\n\n"
+                    "def test_exact_window_boundary():\n"
+                    "    lim = SlidingWindowLimiter(2, 10.0)\n"
+                    "    assert lim.allow('client_a', 1.0) is True\n"
+                    "    assert lim.allow('client_a', 5.0) is True\n"
+                    "    assert lim.allow('client_a', 9.0) is False\n"
+                    "    assert lim.allow('client_a', 11.0) is True\n"
+                ),
+            },
+            hidden_tests={
+                "test_hidden_limiter.py": (
+                    "import pytest\n"
+                    "from src.limiter import SlidingWindowLimiter\n\n"
+                    "def test_multi_client_isolation():\n"
+                    "    lim = SlidingWindowLimiter(1, 5.0)\n"
+                    "    assert lim.allow('u1', 0.0) is True\n"
+                    "    assert lim.allow('u1', 2.0) is False\n"
+                    "    assert lim.allow('u2', 2.0) is True\n\n"
+                    "def test_invalid_config():\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        SlidingWindowLimiter(0, 5.0)\n"
+                ),
+            },
+            expected_public_tests=1,
+            expected_hidden_tests=2,
+            reference_solution={
+                "src/limiter.py": (
+                    "from collections import defaultdict, deque\n\n"
+                    "class SlidingWindowLimiter:\n"
+                    "    def __init__(self, max_requests: int, window_sec: float) -> None:\n"
+                    "        if max_requests <= 0 or window_sec <= 0:\n"
+                    "            raise ValueError('max_requests and window_sec must be positive')\n"
+                    "        self.max_requests = max_requests\n"
+                    "        self.window_sec = window_sec\n"
+                    "        self.events: dict[str, deque[float]] = defaultdict(deque)\n\n"
+                    "    def allow(self, client_id: str, now: float) -> bool:\n"
+                    "        q = self.events[client_id]\n"
+                    "        while q and (now - q[0]) >= self.window_sec:\n"
+                    "            q.popleft()\n"
+                    "        if len(q) >= self.max_requests:\n"
+                    "            return False\n"
+                    "        q.append(now)\n"
+                    "        return True\n"
+                ),
+            },
+        ),
+        TaskSpec(
+            task_id="t04_cron_parser",
+            title="Fix Cron Field Parser Range-Step and Validation",
+            category="parsing",
+            prompt="Fix src/cron.py to support *, lists, ranges (a-b), and stepped ranges (a-b/n, */n) with bounds validation.",
+            starter_files={
+                "src/__init__.py": "",
+                "src/cron.py": (
+                    "def parse_cron_field(expr: str, min_val: int, max_val: int) -> list[int]:\n"
+                    "    # BUG: breaks on range-steps like 1-5/2 and skips bounds validation\n"
+                    "    out: set[int] = set()\n"
+                    "    for part in expr.split(','):\n"
+                    "        if part == '*':\n"
+                    "            out.update(range(min_val, max_val + 1))\n"
+                    "        elif '-' in part:\n"
+                    "            a, b = map(int, part.split('-'))\n"
+                    "            out.update(range(a, b + 1))\n"
+                    "        else:\n"
+                    "            out.add(int(part))\n"
+                    "    return sorted(out)\n"
+                ),
+                "tests/test_cron.py": (
+                    "from src.cron import parse_cron_field\n\n"
+                    "def test_stepped_range_and_list():\n"
+                    "    assert parse_cron_field('1-7/2,10', 0, 59) == [1, 3, 5, 7, 10]\n\n"
+                    "def test_wildcard_step():\n"
+                    "    assert parse_cron_field('*/15', 0, 59) == [0, 15, 30, 45]\n"
+                ),
+            },
+            hidden_tests={
+                "test_hidden_cron.py": (
+                    "import pytest\n"
+                    "from src.cron import parse_cron_field\n\n"
+                    "def test_out_of_bounds_raises():\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        parse_cron_field('0-60', 0, 59)\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        parse_cron_field('*/0', 0, 59)\n\n"
+                    "def test_reversed_range_raises():\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        parse_cron_field('10-5', 0, 59)\n"
+                ),
+            },
+            expected_public_tests=2,
+            expected_hidden_tests=2,
+            reference_solution={
+                "src/cron.py": (
+                    "def parse_cron_field(expr: str, min_val: int, max_val: int) -> list[int]:\n"
+                    "    if not expr or not expr.strip():\n"
+                    "        raise ValueError('empty expression')\n"
+                    "    out: set[int] = set()\n"
+                    "    for raw in expr.split(','):\n"
+                    "        part = raw.strip()\n"
+                    "        step = 1\n"
+                    "        if '/' in part:\n"
+                    "            base, step_str = part.split('/', 1)\n"
+                    "            step = int(step_str)\n"
+                    "            if step <= 0:\n"
+                    "                raise ValueError('step must be positive')\n"
+                    "        else:\n"
+                    "            base = part\n"
+                    "        if base == '*':\n"
+                    "            start, end = min_val, max_val\n"
+                    "        elif '-' in base:\n"
+                    "            a_str, b_str = base.split('-', 1)\n"
+                    "            start, end = int(a_str), int(b_str)\n"
+                    "        else:\n"
+                    "            val = int(base)\n"
+                    "            start, end = val, val\n"
+                    "        if start < min_val or end > max_val or start > end:\n"
+                    "            raise ValueError(f'invalid range: {part}')\n"
+                    "        out.update(range(start, end + 1, step))\n"
+                    "    return sorted(out)\n"
+                ),
+            },
+        ),
+        TaskSpec(
+            task_id="t05_dag_topo",
+            title="Fix Topological Sort Cycle Detection and Deterministic Order",
+            category="algorithms",
+            prompt="Fix src/dag.py to return deterministic lexicographical Kahn topological order and raise ValueError on cycles.",
+            starter_files={
+                "src/__init__.py": "",
+                "src/dag.py": (
+                    "def topo_sort(nodes: list[str], edges: list[tuple[str, str]]) -> list[str]:\n"
+                    "    # BUG: ignores cycles and drops isolated nodes if only scanning edges\n"
+                    "    order: list[str] = []\n"
+                    "    for u, v in edges:\n"
+                    "        if u not in order:\n"
+                    "            order.append(u)\n"
+                    "        if v not in order:\n"
+                    "            order.append(v)\n"
+                    "    return order\n"
+                ),
+                "tests/test_dag.py": (
+                    "from src.dag import topo_sort\n\n"
+                    "def test_topo_with_isolated_node():\n"
+                    "    res = topo_sort(['task_a', 'task_b', 'task_c', 'solo_node'], [('task_a', 'task_b'), ('task_b', 'task_c')])\n"
+                    "    assert set(res) == {'task_a', 'task_b', 'task_c', 'solo_node'}\n"
+                    "    assert res.index('task_a') < res.index('task_b') < res.index('task_c')\n"
+                ),
+            },
+            hidden_tests={
+                "test_hidden_dag.py": (
+                    "import pytest\n"
+                    "from src.dag import topo_sort\n\n"
+                    "def test_cycle_raises_value_error():\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        topo_sort(['a', 'b', 'c'], [('a', 'b'), ('b', 'c'), ('c', 'a')])\n\n"
+                    "def test_deterministic_lex_order():\n"
+                    "    assert topo_sort(['c', 'a', 'b'], [('a', 'c')]) == ['a', 'b', 'c']\n"
+                ),
+            },
+            expected_public_tests=1,
+            expected_hidden_tests=2,
+            reference_solution={
+                "src/dag.py": (
+                    "import heapq\n\n"
+                    "def topo_sort(nodes: list[str], edges: list[tuple[str, str]]) -> list[str]:\n"
+                    "    adj: dict[str, list[str]] = {n: [] for n in nodes}\n"
+                    "    indeg: dict[str, int] = {n: 0 for n in nodes}\n"
+                    "    for u, v in edges:\n"
+                    "        if u not in adj or v not in adj:\n"
+                    "            raise ValueError('unknown node in edge')\n"
+                    "        adj[u].append(v)\n"
+                    "        indeg[v] += 1\n"
+                    "    heap = [n for n, d in indeg.items() if d == 0]\n"
+                    "    heapq.heapify(heap)\n"
+                    "    order: list[str] = []\n"
+                    "    while heap:\n"
+                    "        cur = heapq.heappop(heap)\n"
+                    "        order.append(cur)\n"
+                    "        for nxt in adj[cur]:\n"
+                    "            indeg[nxt] -= 1\n"
+                    "            if indeg[nxt] == 0:\n"
+                    "                heapq.heappush(heap, nxt)\n"
+                    "    if len(order) != len(nodes):\n"
+                    "        raise ValueError('cycle detected')\n"
+                    "    return order\n"
+                ),
+            },
+        ),
     ]

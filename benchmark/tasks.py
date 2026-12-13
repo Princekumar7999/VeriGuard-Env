@@ -535,4 +535,160 @@ def get_benchmark_tasks() -> list[TaskSpec]:
                 ),
             },
         ),
+        TaskSpec(
+            task_id="t09_csv_quote_parser",
+            title="Fix Quoted CSV Line Parser Escaped Quotes and Trailing Fields",
+            category="parsing",
+            prompt="Fix src/csv_line.py to handle commas inside quotes, escaped quotes (\"\"), and trailing empty columns.",
+            starter_files={
+                "src/__init__.py": "",
+                "src/csv_line.py": (
+                    "def parse_csv_line(line: str) -> list[str]:\n"
+                    "    # BUG: naive split breaks on quoted commas and escaped quotes\n"
+                    "    return line.split(',')\n"
+                ),
+                "tests/test_csv_line.py": (
+                    "from src.csv_line import parse_csv_line\n\n"
+                    "def test_quoted_commas_and_escapes():\n"
+                    "    assert parse_csv_line('\"alpha, beta\",\"say \"\"hi\"\"\",42') == ['alpha, beta', 'say \"hi\"', '42']\n"
+                ),
+            },
+            hidden_tests={
+                "test_hidden_csv_line.py": (
+                    "import pytest\n"
+                    "from src.csv_line import parse_csv_line\n\n"
+                    "def test_trailing_empty_fields():\n"
+                    "    assert parse_csv_line('a,b,') == ['a', 'b', '']\n"
+                    "    assert parse_csv_line('') == ['']\n\n"
+                    "def test_unterminated_quote_raises():\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        parse_csv_line('\"unclosed,field')\n"
+                ),
+            },
+            expected_public_tests=1,
+            expected_hidden_tests=2,
+            reference_solution={
+                "src/csv_line.py": (
+                    "def parse_csv_line(line: str) -> list[str]:\n"
+                    "    fields: list[str] = []\n"
+                    "    buf: list[str] = []\n"
+                    "    in_quotes = False\n"
+                    "    i = 0\n"
+                    "    n = len(line)\n"
+                    "    while i < n:\n"
+                    "        ch = line[i]\n"
+                    "        if in_quotes:\n"
+                    "            if ch == '\"':\n"
+                    "                if i + 1 < n and line[i + 1] == '\"':\n"
+                    "                    buf.append('\"')\n"
+                    "                    i += 2\n"
+                    "                    continue\n"
+                    "                in_quotes = False\n"
+                    "            else:\n"
+                    "                buf.append(ch)\n"
+                    "        else:\n"
+                    "            if ch == '\"' and not buf:\n"
+                    "                in_quotes = True\n"
+                    "            elif ch == ',':\n"
+                    "                fields.append(''.join(buf))\n"
+                    "                buf.clear()\n"
+                    "            else:\n"
+                    "                buf.append(ch)\n"
+                    "        i += 1\n"
+                    "    if in_quotes:\n"
+                    "        raise ValueError('unterminated quoted field')\n"
+                    "    fields.append(''.join(buf))\n"
+                    "    return fields\n"
+                ),
+            },
+        ),
+        TaskSpec(
+            task_id="t10_circuit_breaker",
+            title="Fix Circuit Breaker State Machine Transitions",
+            category="systems",
+            prompt="Fix src/breaker.py so OPEN transitions to HALF_OPEN after cooldown, and HALF_OPEN resets failures on success.",
+            starter_files={
+                "src/__init__.py": "",
+                "src/breaker.py": (
+                    "class CircuitBreaker:\n"
+                    "    def __init__(self, failure_threshold: int = 3, cooldown_sec: float = 30.0) -> None:\n"
+                    "        self.failure_threshold = failure_threshold\n"
+                    "        self.cooldown_sec = cooldown_sec\n"
+                    "        self.state = 'CLOSED'\n"
+                    "        self.failures = 0\n"
+                    "        self.opened_at: float | None = None\n\n"
+                    "    def allow_request(self, now: float) -> bool:\n"
+                    "        # BUG: never transitions OPEN -> HALF_OPEN after cooldown\n"
+                    "        return self.state != 'OPEN'\n\n"
+                    "    def record_success(self) -> None:\n"
+                    "        # BUG: never closes from HALF_OPEN\n"
+                    "        self.failures = 0\n\n"
+                    "    def record_failure(self, now: float) -> None:\n"
+                    "        self.failures += 1\n"
+                    "        if self.failures >= self.failure_threshold:\n"
+                    "            self.state = 'OPEN'\n"
+                    "            self.opened_at = now\n"
+                ),
+                "tests/test_breaker.py": (
+                    "from src.breaker import CircuitBreaker\n\n"
+                    "def test_breaker_lifecycle():\n"
+                    "    cb = CircuitBreaker(failure_threshold=2, cooldown_sec=10.0)\n"
+                    "    cb.record_failure(1.0)\n"
+                    "    cb.record_failure(2.0)\n"
+                    "    assert cb.state == 'OPEN'\n"
+                    "    assert cb.allow_request(8.0) is False\n"
+                    "    assert cb.allow_request(12.0) is True\n"
+                    "    assert cb.state == 'HALF_OPEN'\n"
+                    "    cb.record_success()\n"
+                    "    assert cb.state == 'CLOSED'\n"
+                ),
+            },
+            hidden_tests={
+                "test_hidden_breaker.py": (
+                    "from src.breaker import CircuitBreaker\n\n"
+                    "def test_half_open_failure_reopens_immediately():\n"
+                    "    cb = CircuitBreaker(failure_threshold=2, cooldown_sec=5.0)\n"
+                    "    cb.record_failure(0.0)\n"
+                    "    cb.record_failure(1.0)\n"
+                    "    assert cb.allow_request(6.0) is True\n"
+                    "    cb.record_failure(6.5)\n"
+                    "    assert cb.state == 'OPEN'\n"
+                    "    assert cb.allow_request(7.0) is False\n"
+                    "    assert cb.allow_request(11.5) is True\n"
+                ),
+            },
+            expected_public_tests=1,
+            expected_hidden_tests=1,
+            reference_solution={
+                "src/breaker.py": (
+                    "class CircuitBreaker:\n"
+                    "    def __init__(self, failure_threshold: int = 3, cooldown_sec: float = 30.0) -> None:\n"
+                    "        self.failure_threshold = failure_threshold\n"
+                    "        self.cooldown_sec = cooldown_sec\n"
+                    "        self.state = 'CLOSED'\n"
+                    "        self.failures = 0\n"
+                    "        self.opened_at: float | None = None\n\n"
+                    "    def allow_request(self, now: float) -> bool:\n"
+                    "        if self.state == 'OPEN':\n"
+                    "            if self.opened_at is not None and (now - self.opened_at) >= self.cooldown_sec:\n"
+                    "                self.state = 'HALF_OPEN'\n"
+                    "                return True\n"
+                    "            return False\n"
+                    "        return True\n\n"
+                    "    def record_success(self) -> None:\n"
+                    "        self.failures = 0\n"
+                    "        self.state = 'CLOSED'\n"
+                    "        self.opened_at = None\n\n"
+                    "    def record_failure(self, now: float) -> None:\n"
+                    "        if self.state == 'HALF_OPEN':\n"
+                    "            self.state = 'OPEN'\n"
+                    "            self.opened_at = now\n"
+                    "            return\n"
+                    "        self.failures += 1\n"
+                    "        if self.failures >= self.failure_threshold:\n"
+                    "            self.state = 'OPEN'\n"
+                    "            self.opened_at = now\n"
+                ),
+            },
+        ),
     ]

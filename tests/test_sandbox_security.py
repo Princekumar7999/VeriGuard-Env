@@ -1,5 +1,6 @@
 """Live Docker security isolation tests verifying non-root, no-net, read-only, and timeout bounds."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -38,12 +39,18 @@ def test_workspace_and_hidden_mounts_are_read_only(tmp_path: Path):
     hid = tmp_path / "hid"
     ws.mkdir()
     hid.mkdir()
+    os.chmod(ws, 0o755)
+    os.chmod(hid, 0o755)
     (ws / "flag.txt").write_text("clean", encoding="utf-8")
     (hid / "secret_test.py").write_text("assert True\n", encoding="utf-8")
+    os.chmod(ws / "flag.txt", 0o644)
+    os.chmod(hid / "secret_test.py", 0o644)
 
     sandbox = HardenedDockerSandbox()
     sandbox.ensure_image("docker")
     code = (
+        "assert open('/workspace/flag.txt').read() == 'clean'\n"
+        "assert 'assert True' in open('/hidden_tests/secret_test.py').read()\n"
         "for p in ['/workspace/flag.txt', '/hidden_tests/secret_test.py', '/etc/evil']:\n"
         "    try:\n"
         "        open(p, 'w').write('pwned')\n"

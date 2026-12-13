@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import tempfile
 import time
@@ -43,6 +44,8 @@ class VeriGuardEnv:
         self.step_count = 0
         self.workspace_dir = Path(tempfile.mkdtemp(prefix=f"veriguard-ws-{task.task_id}-"))
         self.hidden_dir = Path(tempfile.mkdtemp(prefix=f"veriguard-hid-{task.task_id}-"))
+        os.chmod(self.workspace_dir, 0o755)
+        os.chmod(self.hidden_dir, 0o755)
 
         self._write_files(self.workspace_dir, task.starter_files)
         self._write_files(self.hidden_dir, task.hidden_tests)
@@ -259,10 +262,15 @@ class VeriGuardEnv:
         return candidate
 
     def _write_files(self, root: Path, files: dict[str, str]) -> None:
+        resolved_root = root.resolve()
         for rel_path, content in files.items():
-            target = self._safe_resolve(root, rel_path)
+            target = self._safe_resolve(resolved_root, rel_path)
             target.parent.mkdir(parents=True, exist_ok=True)
+            for parent in target.relative_to(resolved_root).parents:
+                if str(parent) != ".":
+                    os.chmod(resolved_root / parent, 0o755)
             target.write_text(content, encoding="utf-8")
+            os.chmod(target, 0o644)
 
     @staticmethod
     def _snapshot_files(root: Path) -> dict[str, str]:

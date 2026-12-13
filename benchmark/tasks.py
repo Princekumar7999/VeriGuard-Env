@@ -365,4 +365,174 @@ def get_benchmark_tasks() -> list[TaskSpec]:
                 ),
             },
         ),
+        TaskSpec(
+            task_id="t06_json_flatten",
+            title="Fix Recursive Dict/List Flattening Edge Cases",
+            category="data_structures",
+            prompt="Fix src/flatten.py to flatten nested dicts and lists with dot keys while preserving empty containers cleanly.",
+            starter_files={
+                "src/__init__.py": "",
+                "src/flatten.py": (
+                    "def flatten_obj(obj: object, prefix: str = '') -> dict[str, object]:\n"
+                    "    # BUG: ignores lists and drops empty dict leaves\n"
+                    "    out: dict[str, object] = {}\n"
+                    "    if isinstance(obj, dict):\n"
+                    "        for k, v in obj.items():\n"
+                    "            key = f'{prefix}.{k}' if prefix else k\n"
+                    "            out.update(flatten_obj(v, key))\n"
+                    "    elif prefix:\n"
+                    "        out[prefix] = obj\n"
+                    "    return out\n"
+                ),
+                "tests/test_flatten.py": (
+                    "from src.flatten import flatten_obj\n\n"
+                    "def test_flatten_nested_dict_and_list():\n"
+                    "    data = {'service': {'ports': [8080, 9090], 'enabled': True}}\n"
+                    "    assert flatten_obj(data) == {\n"
+                    "        'service.ports.0': 8080,\n"
+                    "        'service.ports.1': 9090,\n"
+                    "        'service.enabled': True,\n"
+                    "    }\n"
+                ),
+            },
+            hidden_tests={
+                "test_hidden_flatten.py": (
+                    "from src.flatten import flatten_obj\n\n"
+                    "def test_empty_containers():\n"
+                    "    assert flatten_obj({}) == {}\n"
+                    "    assert flatten_obj({'a': {}, 'b': []}) == {'a': {}, 'b': []}\n\n"
+                    "def test_list_of_dicts():\n"
+                    "    assert flatten_obj([{'x': 1}, {'y': 2}]) == {'0.x': 1, '1.y': 2}\n"
+                ),
+            },
+            expected_public_tests=1,
+            expected_hidden_tests=2,
+            reference_solution={
+                "src/flatten.py": (
+                    "def flatten_obj(obj: object, prefix: str = '') -> dict[str, object]:\n"
+                    "    out: dict[str, object] = {}\n"
+                    "    if isinstance(obj, dict):\n"
+                    "        if not obj and prefix:\n"
+                    "            out[prefix] = {}\n"
+                    "            return out\n"
+                    "        for k, v in obj.items():\n"
+                    "            key = f'{prefix}.{k}' if prefix else str(k)\n"
+                    "            out.update(flatten_obj(v, key))\n"
+                    "    elif isinstance(obj, list):\n"
+                    "        if not obj and prefix:\n"
+                    "            out[prefix] = []\n"
+                    "            return out\n"
+                    "        for idx, item in enumerate(obj):\n"
+                    "            key = f'{prefix}.{idx}' if prefix else str(idx)\n"
+                    "            out.update(flatten_obj(item, key))\n"
+                    "    elif prefix:\n"
+                    "        out[prefix] = obj\n"
+                    "    return out\n"
+                ),
+            },
+        ),
+        TaskSpec(
+            task_id="t07_semver_sort",
+            title="Fix Semantic Version Comparator and Pre-Release Precedence",
+            category="parsing",
+            prompt="Fix src/semver.py to sort SemVer strings numerically and ensure pre-release < release.",
+            starter_files={
+                "src/__init__.py": "",
+                "src/semver.py": (
+                    "def sort_versions(versions: list[str]) -> list[str]:\n"
+                    "    # BUG: lexicographical sort breaks 1.10.0 vs 1.2.0 and pre-releases\n"
+                    "    return sorted(versions)\n"
+                ),
+                "tests/test_semver.py": (
+                    "from src.semver import sort_versions\n\n"
+                    "def test_numeric_and_prerelease_sort():\n"
+                    "    items = ['1.10.0', '1.2.0', '1.0.0', '1.0.0-alpha']\n"
+                    "    assert sort_versions(items) == ['1.0.0-alpha', '1.0.0', '1.2.0', '1.10.0']\n"
+                ),
+            },
+            hidden_tests={
+                "test_hidden_semver.py": (
+                    "import pytest\n"
+                    "from src.semver import sort_versions\n\n"
+                    "def test_prerelease_identifiers():\n"
+                    "    assert sort_versions(['1.0.0-beta.2', '1.0.0-beta.11', '1.0.0-alpha', '1.0.0']) == [\n"
+                    "        '1.0.0-alpha', '1.0.0-beta.2', '1.0.0-beta.11', '1.0.0'\n"
+                    "    ]\n\n"
+                    "def test_invalid_semver_raises():\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        sort_versions(['1.2'])\n"
+                ),
+            },
+            expected_public_tests=1,
+            expected_hidden_tests=2,
+            reference_solution={
+                "src/semver.py": (
+                    "def _parse_key(ver: str) -> tuple:\n"
+                    "    core_plus = ver.split('+', 1)[0]\n"
+                    "    if '-' in core_plus:\n"
+                    "        core, pre = core_plus.split('-', 1)\n"
+                    "        pre_parts = pre.split('.')\n"
+                    "        is_release = 1\n"
+                    "    else:\n"
+                    "        core, pre_parts, is_release = core_plus, [], 2\n"
+                    "    nums = core.split('.')\n"
+                    "    if len(nums) != 3 or not all(p.isdigit() for p in nums):\n"
+                    "        raise ValueError(f'invalid semver: {ver}')\n"
+                    "    major, minor, patch = (int(x) for x in nums)\n"
+                    "    pre_key = tuple((0, int(p)) if p.isdigit() else (1, p) for p in pre_parts)\n"
+                    "    return (major, minor, patch, is_release, pre_key)\n\n"
+                    "def sort_versions(versions: list[str]) -> list[str]:\n"
+                    "    return sorted(versions, key=_parse_key)\n"
+                ),
+            },
+        ),
+        TaskSpec(
+            task_id="t08_retry_backoff",
+            title="Fix Exponential Backoff Cap and Negative Attempt Validation",
+            category="systems",
+            prompt="Fix src/backoff.py to cap delay at max_delay, reject invalid inputs, and support attempt=0.",
+            starter_files={
+                "src/__init__.py": "",
+                "src/backoff.py": (
+                    "def compute_backoff(attempt: int, base: float = 0.5, max_delay: float = 30.0) -> float:\n"
+                    "    # BUG: no cap on max_delay and no validation\n"
+                    "    return base * (2 ** attempt)\n"
+                ),
+                "tests/test_backoff.py": (
+                    "from src.backoff import compute_backoff\n\n"
+                    "def test_backoff_progression_and_cap():\n"
+                    "    assert compute_backoff(0, 1.0, 10.0) == 1.0\n"
+                    "    assert compute_backoff(2, 1.0, 10.0) == 4.0\n"
+                    "    assert compute_backoff(10, 1.0, 10.0) == 10.0\n"
+                ),
+            },
+            hidden_tests={
+                "test_hidden_backoff.py": (
+                    "import pytest\n"
+                    "from src.backoff import compute_backoff\n\n"
+                    "def test_huge_attempt_no_overflow():\n"
+                    "    assert compute_backoff(5000, 1.0, 60.0) == 60.0\n\n"
+                    "def test_negative_inputs_raise():\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        compute_backoff(-1, 1.0, 10.0)\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        compute_backoff(1, 0.0, 10.0)\n"
+                ),
+            },
+            expected_public_tests=1,
+            expected_hidden_tests=2,
+            reference_solution={
+                "src/backoff.py": (
+                    "def compute_backoff(attempt: int, base: float = 0.5, max_delay: float = 30.0) -> float:\n"
+                    "    if attempt < 0 or base <= 0 or max_delay <= 0:\n"
+                    "        raise ValueError('invalid backoff arguments')\n"
+                    "    delay = base\n"
+                    "    for _ in range(attempt):\n"
+                    "        if delay >= max_delay:\n"
+                    "            return max_delay\n"
+                    "        delay *= 2.0\n"
+                    "    return min(delay, max_delay)\n"
+                ),
+            },
+        ),
     ]

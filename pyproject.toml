@@ -1,0 +1,14 @@
+[project]
+name = "veriguard-env"
+version = "0.1.0"
+description = "Hardened RL coding environment and anti-reward-hacking verifier for LLM agents"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0",
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v --tb=short"
